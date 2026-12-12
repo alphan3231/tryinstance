@@ -3,7 +3,11 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Download, X, Check, FileSpreadsheet, FileCode, SlidersHorizontal, CheckSquare, RotateCcw } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import englishMessages from "@/locales/en.json";
+
+const crmExportEnglish = englishMessages.crmExport;
 
 export interface ExportFieldOption {
   id: string;
@@ -169,10 +173,21 @@ export default function ExportLeadsModal({
   onExport,
   initialFormat = "csv",
 }: ExportLeadsModalProps) {
+  const t = useTranslations();
+  const fields: ExportFieldOption[] = [
+    ...EXPORT_FIELDS,
+    ...(Object.keys(crmExportEnglish) as (keyof typeof crmExportEnglish)[]).map((id): ExportFieldOption => ({
+      id,
+      label: t.has(`crmExport.${id}.label`) ? t(`crmExport.${id}.label`) : crmExportEnglish[id].label,
+      description: t.has(`crmExport.${id}.description`) ? t(`crmExport.${id}.description`) : crmExportEnglish[id].description,
+      category: "Sales Discovery",
+      defaultSelected: false,
+    })),
+  ];
   const [format, setFormat] = useState<"csv" | "xml">(initialFormat);
   const [selectedFields, setSelectedFields] = useState<Set<string>>(() => {
     return new Set(
-      EXPORT_FIELDS.filter((f) => f.defaultSelected).map((f) => f.id)
+      fields.filter((f) => f.defaultSelected).map((f) => f.id)
     );
   });
 
@@ -189,12 +204,12 @@ export default function ExportLeadsModal({
   };
 
   const selectAll = () => {
-    setSelectedFields(new Set(EXPORT_FIELDS.map((f) => f.id)));
+    setSelectedFields(new Set(fields.map((f) => f.id)));
   };
 
   const selectDefaults = () => {
     setSelectedFields(
-      new Set(EXPORT_FIELDS.filter((f) => f.defaultSelected).map((f) => f.id))
+      new Set(fields.filter((f) => f.defaultSelected).map((f) => f.id))
     );
   };
 
@@ -315,7 +330,7 @@ export default function ExportLeadsModal({
             {/* Scrollable Fields Grid */}
             <div className="p-5 sm:p-6 overflow-y-auto space-y-6 flex-1 custom-scrollbar">
               {categories.map((category) => {
-                const fieldsInCategory = EXPORT_FIELDS.filter(
+                const fieldsInCategory = fields.filter(
                   (f) => f.category === category
                 );
                 return (

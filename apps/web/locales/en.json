@@ -6,6 +6,28 @@
       "exportSvg": "Could not download the SVG QR code."
     }
   },
+  "crmExport": {
+    "originAutomation": {
+      "label": "Origin Automation",
+      "description": "Name of the lead’s latest automation"
+    },
+    "originFolder": {
+      "label": "Origin Folder",
+      "description": "Folder of the lead’s latest automation"
+    },
+    "audienceList": {
+      "label": "Audience List",
+      "description": "Primary audience list from the lead profile"
+    },
+    "inSalesChat": {
+      "label": "In Sales Chat",
+      "description": "Whether the lead is in Sales Chat"
+    },
+    "conversationStage": {
+      "label": "Conversation Stage",
+      "description": "Current stage of the lead’s Sales Chat conversation"
+    }
+  },
   "navigation": {
     "crm": "CRM",
     "audienceLists": "Audience Lists",
