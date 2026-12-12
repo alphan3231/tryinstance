@@ -46,10 +46,15 @@ function fixture(size = 2) {
     instagramAccount: { findFirst: vi.fn(async ({ where }) =>
       where.id === accountId && where.companyId === companyId ? { id: accountId } : null) },
     instagramUserProfile: {
-      findMany: vi.fn(async ({ where, take, skip = 0, cursor }) => {
+      findMany: vi.fn(async ({ where, take, skip = 0, cursor, select }) => {
+        if (where.id) {
+          expect(where.instagramAccountId).toBe(accountId);
+          return leads.filter(({ id }) => where.id.in.includes(id)).reverse();
+        }
         expect(where.AND).toContainEqual({ instagramAccountId: accountId });
         const start = cursor ? leads.findIndex((lead) => lead.id === cursor.id) + skip : skip;
-        return leads.slice(start, take ? start + take : undefined);
+        const matching = leads.slice(start, take ? start + take : undefined);
+        return select?.id ? matching.map(({ id }) => ({ id })) : matching;
       }),
       count: vi.fn(async () => leads.length),
       aggregate: vi.fn(async () => ({ _avg: { qualificationScore: null } })),
@@ -159,19 +164,62 @@ describe('CRM leads export', () => {
     expect(stores.client.$queryRaw).not.toHaveBeenCalled();
   });
 
-  it('uses bounded, stable batches without skipping or duplicating rows with equal sort values', async () => {
+  it('freezes the ordered account-scoped IDs before bounded hydration, even when scores move', async () => {
     const { request, stores } = fixture(501);
-    const csv = await request({ export: 'csv', fields: 'id', sortBy: 'username', sortOrder: 'asc' });
+    const leads = Array.from({ length: 501 }, (_, index) => ({ ...profile(index), qualificationScore: index }));
+    const initialIds = leads.map(({ id }) => id);
+    let changed = false;
+    const changeScores = () => {
+      if (changed) return;
+      changed = true;
+      leads[0].qualificationScore = 1000;
+      leads[500].qualificationScore = -1000;
+    };
+    stores.instagramUserProfile.findMany.mockImplementation(async ({ where, orderBy, take, skip = 0, cursor, select }) => {
+      if (where.id) {
+        expect(where.instagramAccountId).toBe(accountId);
+        const details = leads.filter(({ id }) => where.id.in.includes(id)).reverse();
+        changeScores();
+        return details;
+      }
+      expect(where.AND).toContainEqual({ instagramAccountId: accountId });
+      expect(orderBy).toEqual([{ qualificationScore: 'asc' }, { id: 'asc' }]);
+      const sorted = [...leads].sort((left, right) => left.qualificationScore - right.qualificationScore);
+      const start = cursor ? sorted.findIndex((lead) => lead.id === cursor.id) + skip : skip;
+      const matching = sorted.slice(start, start + take);
+      if (select?.id) return matching.map(({ id }) => ({ id }));
+      changeScores();
+      return matching;
+    });
+
+    const csv = await request({ export: 'csv', fields: 'id', sortBy: 'qualificationScore', sortOrder: 'asc' });
     const [, ...ids] = csv.send.mock.calls[0][0].split('\n');
-    expect(ids).toEqual(Array.from({ length: 501 }, (_, index) => profile(index).id));
+    expect(changed).toBe(true);
+    expect(ids).toEqual(initialIds);
+    expect(new Set(ids).size).toBe(501);
+
     const queries = stores.instagramUserProfile.findMany.mock.calls.map(([query]) => query);
-    expect(queries).toHaveLength(2);
-    expect(queries[0]).toMatchObject({ take: 500, orderBy: [{ username: 'asc' }, { id: 'asc' }] });
-    expect(queries[1]).toMatchObject({ take: 500, cursor: { id: 'lead-00499' }, skip: 1 });
+    expect(queries).toHaveLength(3);
+    expect(queries[0]).toMatchObject({ take: 10001, select: { id: true } });
+    expect(queries[1].where).toEqual({ instagramAccountId: accountId, id: { in: initialIds.slice(0, 500) } });
+    expect(queries[2].where).toEqual({ instagramAccountId: accountId, id: { in: [initialIds[500]] } });
     expect(stores.contactCapture.findMany).toHaveBeenCalledTimes(2);
     expect(stores.conversation.findMany).toHaveBeenCalledTimes(2);
     expect(stores.client.$queryRaw).toHaveBeenCalledTimes(2);
     expect(stores.automationExecution.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('signals a conflict when a selected lead disappears before its batch is hydrated', async () => {
+    const { request, stores } = fixture(501);
+    const findMany = stores.instagramUserProfile.findMany.getMockImplementation()!;
+    stores.instagramUserProfile.findMany.mockImplementation((query) =>
+      query.where.id?.in.includes(profile(500).id) ? Promise.resolve([]) : findMany(query),
+    );
+    await expect(request({ export: 'xml', fields: 'id' })).rejects.toMatchObject({
+      status: 409,
+      message: 'Leads changed during export. Try again.',
+    });
+    expect(stores.contactCapture.findMany).toHaveBeenCalledTimes(1);
   });
 
   it.each(['csv', 'xml'] as const)('signals overflow and accepts exactly 10,000 leads (%s)', async (format) => {
@@ -183,10 +231,10 @@ describe('CRM leads export', () => {
 
     const oversized = fixture(10001);
     await expect(oversized.request({ export: format, fields: 'id' })).rejects.toThrow('Lead export is limited to 10,000 rows.');
-    expect(oversized.stores.instagramUserProfile.findMany).toHaveBeenCalledTimes(21);
+    expect(oversized.stores.instagramUserProfile.findMany).toHaveBeenCalledTimes(1);
     expect(oversized.stores.instagramUserProfile.findMany.mock.lastCall?.[0]).toMatchObject({
-      take: 1, cursor: { id: 'lead-09999' }, skip: 1,
+      take: 10001, select: { id: true },
     });
-    expect(oversized.stores.contactCapture.findMany).toHaveBeenCalledTimes(20);
+    expect(oversized.stores.contactCapture.findMany).not.toHaveBeenCalled();
   });
 });

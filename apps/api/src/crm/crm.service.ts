@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Optional,
 } from '@nestjs/common';
@@ -174,25 +175,29 @@ export class CrmService {
     where: Prisma.InstagramUserProfileWhereInput,
     orderBy: Prisma.InstagramUserProfileOrderByWithRelationInput[],
   ) {
-    let exported = 0;
-    let lastId: string | undefined;
-    while (true) {
-      const take = Math.min(LEAD_EXPORT_BATCH_SIZE, MAX_LEAD_EXPORT_ROWS - exported + 1);
-      const leads = await this.prisma.instagramUserProfile.findMany({
-        where,
-        orderBy,
-        take,
-        ...(lastId ? { cursor: { id: lastId }, skip: 1 } : {}),
-      });
-      if (!leads.length) return;
-      exported += leads.length;
-      if (exported > MAX_LEAD_EXPORT_ROWS) {
-        throw new BadRequestException('Lead export is limited to 10,000 rows. Apply filters and try again.');
-      }
+    const selected = await this.prisma.instagramUserProfile.findMany({
+      where,
+      orderBy,
+      take: MAX_LEAD_EXPORT_ROWS + 1,
+      select: { id: true },
+    });
+    if (selected.length > MAX_LEAD_EXPORT_ROWS) {
+      throw new BadRequestException('Lead export is limited to 10,000 rows. Apply filters and try again.');
+    }
 
+    // Keep the selection and order fixed even if a filter or sort value changes during hydration.
+    for (let start = 0; start < selected.length; start += LEAD_EXPORT_BATCH_SIZE) {
+      const ids = selected.slice(start, start + LEAD_EXPORT_BATCH_SIZE).map(({ id }) => id);
+      const profiles = await this.prisma.instagramUserProfile.findMany({
+        where: { instagramAccountId: accountId, id: { in: ids } },
+      });
+      const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+      const leads = ids.map((id) => {
+        const lead = byId.get(id);
+        if (!lead) throw new ConflictException('Leads changed during export. Try again.');
+        return lead;
+      });
       yield await this.enrichLeads(leads, accountId, companyId, false);
-      if (leads.length < take) return;
-      lastId = leads[leads.length - 1].id;
     }
   }
 
