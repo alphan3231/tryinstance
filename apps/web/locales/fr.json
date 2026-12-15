@@ -280,7 +280,9 @@
         "leadQualified": "Lead Qualified by AI",
         "postScheduled": "Post Scheduled",
         "postPublished": "Post Published Live",
-        "automationTriggered": "Automation Funnel Triggered"
+        "automationTriggered": "Automation Funnel Triggered",
+        "conversationAssigned": "Conversation assignée à un membre de l'équipe",
+        "bioLinkLeadCaptured": "Lead capturé via le lien bio"
       },
       "success": {
         "created": "Webhook endpoint registered successfully",
@@ -312,5 +314,34 @@
     "export": "Exporter",
     "refresh": "Actualiser",
     "confirm": "Confirmer"
+  },
+  "bioLinks": {
+    "errors": {
+      "loadAnalytics": "Impossible de charger les analyses du lien bio.",
+      "copyLink": "Impossible de copier le lien public.",
+      "exportSvg": "Impossible de télécharger le code QR SVG."
+    }
+  },
+  "crmExport": {
+    "originAutomation": {
+      "label": "Automatisation d'origine",
+      "description": "Nom de la dernière automatisation du lead."
+    },
+    "originFolder": {
+      "label": "Dossier d'origine",
+      "description": "Dossier de la dernière automatisation du lead."
+    },
+    "audienceList": {
+      "label": "Liste d'audience",
+      "description": "Liste d'audience principale du profil du lead."
+    },
+    "inSalesChat": {
+      "label": "Dans le chat de vente",
+      "description": "Indique si le lead est dans le chat de vente."
+    },
+    "conversationStage": {
+      "label": "Étape de conversation",
+      "description": "Étape actuelle de la conversation du lead dans le chat de vente."
+    }
   }
 }

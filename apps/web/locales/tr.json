@@ -280,7 +280,9 @@
         "leadQualified": "Lead Qualified by AI",
         "postScheduled": "Post Scheduled",
         "postPublished": "Post Published Live",
-        "automationTriggered": "Automation Funnel Triggered"
+        "automationTriggered": "Automation Funnel Triggered",
+        "conversationAssigned": "Sohbet Takım Üyesine Atandı",
+        "bioLinkLeadCaptured": "Bio Link Potansiyel Müşteri Yakalandı"
       },
       "success": {
         "created": "Webhook endpoint registered successfully",
@@ -312,5 +314,34 @@
     "export": "Dışa Aktar",
     "refresh": "Yenile",
     "confirm": "Onayla"
+  },
+  "bioLinks": {
+    "errors": {
+      "loadAnalytics": "Bio link analizleri yüklenemedi.",
+      "copyLink": "Genel bağlantı kopyalanamadı.",
+      "exportSvg": "SVG QR kodu indirilemedi."
+    }
+  },
+  "crmExport": {
+    "originAutomation": {
+      "label": "Kaynak Otomasyon",
+      "description": "Potansiyel müşterinin son otomasyonunun adı"
+    },
+    "originFolder": {
+      "label": "Kaynak Klasör",
+      "description": "Potansiyel müşterinin son otomasyonunun klasörü"
+    },
+    "audienceList": {
+      "label": "Hedef Kitle Listesi",
+      "description": "Potansiyel müşteri profilinden ana hedef kitle listesi"
+    },
+    "inSalesChat": {
+      "label": "Satış Sohbetinde",
+      "description": "Potansiyel müşterinin Satış Sohbetinde olup olmadığı"
+    },
+    "conversationStage": {
+      "label": "Sohbet Aşaması",
+      "description": "Potansiyel müşterinin Satış Sohbeti konuşmasının mevcut aşaması"
+    }
   }
 }

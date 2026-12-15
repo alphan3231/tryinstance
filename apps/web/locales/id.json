@@ -280,7 +280,9 @@
         "leadQualified": "Lead Qualified by AI",
         "postScheduled": "Post Scheduled",
         "postPublished": "Post Published Live",
-        "automationTriggered": "Automation Funnel Triggered"
+        "automationTriggered": "Automation Funnel Triggered",
+        "conversationAssigned": "Percakapan Ditetapkan ke Anggota Tim",
+        "bioLinkLeadCaptured": "Lead Tautan Bio Tertangkap"
       },
       "success": {
         "created": "Webhook endpoint registered successfully",
@@ -312,5 +314,34 @@
     "export": "Ekspor",
     "refresh": "Segarkan",
     "confirm": "Konfirmasi"
+  },
+  "bioLinks": {
+    "errors": {
+      "loadAnalytics": "Tidak dapat memuat analitik tautan bio.",
+      "copyLink": "Tidak dapat menyalin tautan publik.",
+      "exportSvg": "Tidak dapat mengunduh kode QR SVG."
+    }
+  },
+  "crmExport": {
+    "originAutomation": {
+      "label": "Otomasi Asal",
+      "description": "Nama otomasi terbaru lead"
+    },
+    "originFolder": {
+      "label": "Folder Asal",
+      "description": "Folder otomasi terbaru lead"
+    },
+    "audienceList": {
+      "label": "Daftar Audiens",
+      "description": "Daftar audiens utama dari profil lead"
+    },
+    "inSalesChat": {
+      "label": "Dalam Obrolan Penjualan",
+      "description": "Apakah lead berada dalam Obrolan Penjualan"
+    },
+    "conversationStage": {
+      "label": "Tahap Percakapan",
+      "description": "Tahap saat ini dari percakapan Obrolan Penjualan lead"
+    }
   }
 }

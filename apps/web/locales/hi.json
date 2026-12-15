@@ -280,7 +280,9 @@
         "leadQualified": "Lead Qualified by AI",
         "postScheduled": "Post Scheduled",
         "postPublished": "Post Published Live",
-        "automationTriggered": "Automation Funnel Triggered"
+        "automationTriggered": "Automation Funnel Triggered",
+        "conversationAssigned": "संवाद टीम सदस्य को सौंपा गया",
+        "bioLinkLeadCaptured": "बायो लिंक लीड कैप्चर किया गया"
       },
       "success": {
         "created": "Webhook endpoint registered successfully",
@@ -312,5 +314,34 @@
     "export": "एक्सपोर्ट",
     "refresh": "ताज़ा करें",
     "confirm": "पुष्टि करें"
+  },
+  "bioLinks": {
+    "errors": {
+      "loadAnalytics": "बायो लिंक विश्लेषण लोड नहीं हो सका।",
+      "copyLink": "सार्वजनिक लिंक कॉपी नहीं किया जा सका।",
+      "exportSvg": "SVG QR कोड डाउनलोड नहीं किया जा सका।"
+    }
+  },
+  "crmExport": {
+    "originAutomation": {
+      "label": "मूल ऑटोमेशन",
+      "description": "लीड के नवीनतम ऑटोमेशन का नाम"
+    },
+    "originFolder": {
+      "label": "मूल फ़ोल्डर",
+      "description": "लीड के नवीनतम ऑटोमेशन का फ़ोल्डर"
+    },
+    "audienceList": {
+      "label": "ऑडियंस सूची",
+      "description": "लीड प्रोफ़ाइल से मुख्य ऑडियंस सूची"
+    },
+    "inSalesChat": {
+      "label": "सेल्स चैट में",
+      "description": "क्या लीड सेल्स चैट में है"
+    },
+    "conversationStage": {
+      "label": "संवाद चरण",
+      "description": "लीड के सेल्स चैट संवाद का वर्तमान चरण"
+    }
   }
 }
