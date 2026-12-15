@@ -2,9 +2,11 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Optional,
 } from '@nestjs/common';
+import { Prisma, type InstagramUserProfile } from '@instance/db';
 import { PrismaService } from '../prisma/prisma.service';
 import { LeadQueryDto } from './dto/lead-query.dto';
 import { UpdateContactDto } from './dto/update-contact.dto';
@@ -22,6 +24,9 @@ const SORT_FIELDS = [
 ] as const;
 
 type SortField = typeof SORT_FIELDS[number];
+
+const LEAD_EXPORT_BATCH_SIZE = 500;
+const MAX_LEAD_EXPORT_ROWS = 10000;
 
 @Injectable()
 export class CrmService {
@@ -123,68 +128,15 @@ export class CrmService {
       ? (query.sortBy as SortField)
       : 'createdAt';
     const sortOrder = query.sortOrder === 'asc' ? 'asc' : 'desc';
-    const orderBy = { [sortBy]: sortOrder };
+    const orderBy: Prisma.InstagramUserProfileOrderByWithRelationInput = { [sortBy]: sortOrder };
 
     if (query.export === 'csv' || query.export === 'xml') {
-      const allRawLeads = await this.prisma.instagramUserProfile.findMany({
-        where,
-        orderBy,
-        include: {
-          qualificationScoreRecord: true,
-        },
-      });
-
-      const participantIds = allRawLeads.map((l) => l.instagramUserId);
-      const captures = await this.prisma.contactCapture.findMany({
-        where: {
-          instagramAccountId: accountId,
-          instagramUserId: { in: participantIds },
-        },
-      });
-
-      const captureMap = new Map<string, (typeof captures)[number]>(
-        captures.map((c) => [c.instagramUserId, c]),
-      );
-
-      const allLeads = allRawLeads.map((lead) => {
-        const capture = captureMap.get(lead.instagramUserId);
-        const capturedEmails: string[] = Array.isArray(capture?.emails)
-          ? (capture.emails as string[])
-          : [];
-        const capturedPhones: string[] = Array.isArray(capture?.phoneNumbers)
-          ? (capture.phoneNumbers as string[])
-          : [];
-
-        const emails = [
-          ...(lead.email ? [lead.email] : []),
-          ...capturedEmails,
-        ].filter((v, i, a) => a.indexOf(v) === i);
-
-        const phoneNumbers = [
-          ...(lead.phone ? [lead.phone] : []),
-          ...capturedPhones,
-        ].filter((v, i, a) => a.indexOf(v) === i);
-
-        return {
-          ...lead,
-          emails,
-          phoneNumbers,
-          tags: Array.isArray(lead.tags) ? (lead.tags as string[]) : [],
-          status: lead.status || (lead.isQualified ? 'Qualified' : 'New'),
-        };
-      });
-
-      const fieldList = query.fields
-        ? query.fields.split(',').map((f) => f.trim()).filter(Boolean)
-        : undefined;
-
+      const fieldList = query.fields?.split(',').map((field) => field.trim()).filter(Boolean);
+      const batches = this.exportLeadBatches(accountId, userCompanyId, where, [orderBy, { id: sortOrder }]);
       return {
         isExport: true,
         format: query.export,
-        content:
-          query.export === 'csv'
-            ? this.exportService.exportAsCSV(allLeads, fieldList)
-            : this.exportService.exportAsXML(allLeads, fieldList),
+        content: await this.exportService.exportLeads(batches, query.export, fieldList),
       };
     }
 
@@ -201,6 +153,92 @@ export class CrmService {
       this.prisma.instagramUserProfile.count({ where }),
     ]);
 
+    const leads = await this.enrichLeads(rawLeads, accountId, userCompanyId, true);
+    const stats = await this.getLeadStats(accountId);
+
+    return {
+      leads,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        hasMore: offset + leads.length < total,
+      },
+      stats,
+    };
+  }
+
+  private async *exportLeadBatches(
+    accountId: string,
+    companyId: string,
+    where: Prisma.InstagramUserProfileWhereInput,
+    orderBy: Prisma.InstagramUserProfileOrderByWithRelationInput[],
+  ) {
+    const selected = await this.prisma.instagramUserProfile.findMany({
+      where,
+      orderBy,
+      take: MAX_LEAD_EXPORT_ROWS + 1,
+      select: { id: true },
+    });
+    if (selected.length > MAX_LEAD_EXPORT_ROWS) {
+      throw new BadRequestException('Lead export is limited to 10,000 rows. Apply filters and try again.');
+    }
+
+    // Keep the selection and order fixed even if a filter or sort value changes during hydration.
+    for (let start = 0; start < selected.length; start += LEAD_EXPORT_BATCH_SIZE) {
+      const ids = selected.slice(start, start + LEAD_EXPORT_BATCH_SIZE).map(({ id }) => id);
+      const profiles = await this.prisma.instagramUserProfile.findMany({
+        where: { instagramAccountId: accountId, id: { in: ids } },
+      });
+      const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+      const leads = ids.map((id) => {
+        const lead = byId.get(id);
+        if (!lead) throw new ConflictException('Leads changed during export. Try again.');
+        return lead;
+      });
+      yield await this.enrichLeads(leads, accountId, companyId, false);
+    }
+  }
+
+  private async latestLeadExecutions(accountId: string, participantIds: string[], includeDetails: boolean) {
+    // Select the newest IDs in PostgreSQL before asking Prisma to hydrate any workflow nodes.
+    const latest = await this.prisma.client.$queryRaw<{ id: string }[]>`
+      SELECT DISTINCT ON (execution."instagramUserId") execution.id
+      FROM "AutomationExecution" AS execution
+      JOIN "Automation" AS automation ON automation.id = execution."automationId"
+      JOIN "AutomationFolder" AS folder ON folder.id = automation."folderId"
+      WHERE folder."instagramAccountId" = ${accountId}
+        AND execution."instagramUserId" IN (${Prisma.join(participantIds)})
+      ORDER BY execution."instagramUserId", execution."startedAt" DESC, execution.id DESC
+    `;
+    if (!latest.length) return [];
+    return this.prisma.automationExecution.findMany({
+      where: {
+        id: { in: latest.map((execution) => execution.id) },
+        automation: { folder: { instagramAccountId: accountId } },
+      },
+      select: {
+        instagramUserId: true,
+        automation: {
+          select: {
+            id: true,
+            name: true,
+            nodes: includeDetails,
+            folder: { select: { id: true, name: true, color: true } },
+          },
+        },
+      },
+    });
+  }
+
+  private async enrichLeads<T extends InstagramUserProfile>(
+    rawLeads: T[],
+    accountId: string,
+    companyId: string,
+    includeDetails: boolean,
+  ) {
+    if (rawLeads.length === 0) return [];
     const participantIds = rawLeads.map((l) => l.instagramUserId);
     const [captures, convs, executions] = await Promise.all([
       this.prisma.contactCapture.findMany({
@@ -210,6 +248,8 @@ export class CrmService {
         },
         include: {
           audienceListMembers: {
+            where: { audienceList: { companyId } },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
             include: {
               audienceList: {
                 select: {
@@ -231,43 +271,16 @@ export class CrmService {
           id: true,
           participantId: true,
           currentFunnelStage: true,
-          lastMessageAt: true,
           isAiActive: true,
-          aiAgentConfig: true,
+          aiAgentConfig: includeDetails,
           assignedToUserId: true,
           archivedAt: true,
-          assignedTo: {
+          assignedTo: includeDetails && {
             select: { id: true, name: true, email: true, role: true },
           },
         },
       }),
-      this.prisma.automationExecution.findMany({
-        where: {
-          instagramUserId: { in: participantIds },
-          automation: {
-            folder: {
-              instagramAccountId: accountId,
-            },
-          },
-        },
-        orderBy: { startedAt: 'desc' },
-        include: {
-          automation: {
-            select: {
-              id: true,
-              name: true,
-              nodes: true,
-              folder: {
-                select: {
-                  id: true,
-                  name: true,
-                  color: true,
-                },
-              },
-            },
-          },
-        },
-      }),
+      this.latestLeadExecutions(accountId, participantIds, includeDetails),
     ]);
 
     const captureMap = new Map<string, (typeof captures)[number]>(
@@ -303,7 +316,7 @@ export class CrmService {
       }
     }
 
-    const leads = rawLeads.map((lead) => {
+    return rawLeads.map((lead) => {
       const capture = captureMap.get(lead.instagramUserId);
       const conv = convMap.get(lead.instagramUserId);
       const originAutomation = executionMap.get(lead.instagramUserId) || null;
@@ -330,11 +343,7 @@ export class CrmService {
         originAutomation.selectedStages = convConfig.selectedPipelineStages;
       }
 
-      const audienceLists = (capture as any)?.audienceListMembers?.map((m: any) => ({
-        id: m.audienceList.id,
-        name: m.audienceList.name,
-        color: m.audienceList.color,
-      })) || [];
+      const audienceLists = capture?.audienceListMembers.map((m) => m.audienceList) ?? [];
 
       return {
         ...lead,
@@ -349,26 +358,12 @@ export class CrmService {
         conversationId: conv?.id || null,
         currentFunnelStage: conv?.currentFunnelStage || null,
         assignedToUserId: conv?.assignedToUserId || null,
-        assignedTo: (conv as any)?.assignedTo || null,
+        assignedTo: conv?.assignedTo || null,
         archivedAt: conv?.archivedAt || null,
         isAiActive: conv?.isAiActive ?? true,
         aiAgentConfig: convConfig || null,
       };
     });
-
-    const stats = await this.getLeadStats(accountId);
-
-    return {
-      leads,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-        hasMore: offset + leads.length < total,
-      },
-      stats,
-    };
   }
 
   async updateContact(userCompanyId: string, dto: UpdateContactDto) {

@@ -555,7 +555,7 @@ export class CrmExportService {
         aliases: ['audienceListName', 'list'],
         header: 'Audience List',
         xmlTag: 'audienceList',
-        getValue: (l) => l.audienceList?.name || '',
+        getValue: (l) => l.primaryAudienceList?.name || '',
       },
       {
         key: 'inSalesChat',
@@ -569,7 +569,7 @@ export class CrmExportService {
         aliases: ['stage', 'funnelStage'],
         header: 'Sales Chat Funnel Stage',
         xmlTag: 'conversationStage',
-        getValue: (l) => l.conversationStage || '',
+        getValue: (l) => l.currentFunnelStage || '',
       },
       {
         key: 'createdAt',
@@ -615,30 +615,27 @@ export class CrmExportService {
     );
   }
 
-  exportAsCSV(leads: any[], fieldList?: string[]): string {
-    const activeFields = this.resolveActiveFields(fieldList);
-    const headers = activeFields.map((f) => f.header);
-    const rows = leads.map((lead) =>
-      activeFields.map((f) => this.escapeCSV(f.getValue(lead))).join(','),
-    );
-
-    return [headers.join(','), ...rows].join('\n');
-  }
-
-  exportAsXML(leads: any[], fieldList?: string[]): string {
-    const activeFields = this.resolveActiveFields(fieldList);
-    const leadElements = leads
-      .map((lead) => {
-        const fieldTags = activeFields
-          .map((f) => `      <${f.xmlTag}>${this.escapeXML(f.getValue(lead))}</${f.xmlTag}>`)
-          .join('\n');
-        return `    <lead>\n${fieldTags}\n    </lead>`;
-      })
-      .join('\n');
+  async exportLeads(batches: AsyncIterable<Record<string, unknown>[]>, format: 'csv' | 'xml', fieldList?: string[]) {
+    const fields = this.resolveActiveFields(fieldList);
+    const isCSV = format === 'csv';
+    const rows = isCSV ? [fields.map((field) => field.header).join(',')] : [];
+    for await (const batch of batches) {
+      for (const lead of batch) {
+        if (isCSV) {
+          rows.push(fields.map((field) => this.escapeCSV(field.getValue(lead))).join(','));
+        } else {
+          const tags = fields.map((field) =>
+            `      <${field.xmlTag}>${this.escapeXML(field.getValue(lead))}</${field.xmlTag}>`,
+          );
+          rows.push(['    <lead>', ...tags, '    </lead>'].join('\n'));
+        }
+      }
+    }
+    if (isCSV) return rows.join('\n');
 
     return `<?xml version="1.0" encoding="UTF-8"?>
-<leads exportedAt="${new Date().toISOString()}" count="${leads.length}">
-${leadElements}
+<leads exportedAt="${new Date().toISOString()}" count="${rows.length}">
+${rows.join('\n')}
 </leads>`;
   }
 
