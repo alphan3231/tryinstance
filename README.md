@@ -175,3 +175,5 @@ For vulnerability disclosures and security policies, please consult [SECURITY.md
 ## Repo Activity
 
 ![Repository Activity](https://repobeats.axiom.co/api/embed/24b53ec6f318aa8686a028e2813f6465b5251d23.svg)
+
+<a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives"></a>
