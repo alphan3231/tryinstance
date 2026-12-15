@@ -101,7 +101,7 @@ Instance is built around Meta's official messaging rules so your account stays s
 
 ## <img src=".github/assets/icons/building.svg" width="19" height="19" align="absmiddle" alt="" /> Contact us
 
-Contact us if you are interested in **Managed Team Deployment** on your own server or a **White-Label Commercial License** for your agency or organization. You can also explore [Pricing & Licensing](https://tryinstance.vercel.app/pricing) or email [support@sumama.me](mailto:support@sumama.me).
+Contact us if you are interested in **Managed Team Deployment** on your own server or a **White-Label Commercial License** for your agency or organization. You can also explore [Pricing & Licensing](https://tryinstance.vercel.app/pricing).
 
 <a href="https://cal.com/sumama-khan/instance"><img alt="Book us with Cal.com" src="https://cal.com/book-with-cal-dark.svg" /></a>
 
