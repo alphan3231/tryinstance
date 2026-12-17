@@ -197,6 +197,39 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Acquire a per-key cooldown lock for `ttlSeconds`. Returns `true` if acquired
+   * (caller may proceed), or `false` if the cooldown is already active.
+   */
+  async acquireCooldown(key: string, ttlSeconds: number): Promise<boolean> {
+    if (!key) return true;
+
+    if (this.client && this.client.status === 'ready') {
+      try {
+        const result = await this.client.set(key, '1', 'EX', ttlSeconds, 'NX');
+        return result === 'OK';
+      } catch (err: any) {
+        this.logger.warn(`[RedisService] Cooldown error (${err.message}), using fallback.`);
+      }
+    }
+
+    if (this.inMemoryCache.has(key)) {
+      return false;
+    }
+
+    if (this.inMemoryCache.size >= 10000) {
+      const firstEntry = this.inMemoryCache.values().next().value;
+      if (firstEntry) this.inMemoryCache.delete(firstEntry);
+    }
+
+    this.inMemoryCache.add(key);
+    setTimeout(() => {
+      this.inMemoryCache.delete(key);
+    }, Math.min(ttlSeconds * 1000, 3600000)).unref?.();
+
+    return true;
+  }
+
+  /**
    * Check if an event was already processed without reserving (for debug/inspection).
    */
   async isEventReserved(eventId: string): Promise<boolean> {
