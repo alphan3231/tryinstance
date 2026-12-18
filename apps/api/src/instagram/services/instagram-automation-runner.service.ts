@@ -7,6 +7,24 @@ import { WebhooksService } from '../../webhooks/webhooks.service';
 import { InstagramAiAgentService } from './instagram-ai-agent.service';
 import { isFuzzyKeywordMatch } from '../../common/fuzzy-match';
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function interpolateExecutionVariables(
+  template: string,
+  executionVariables: Record<string, unknown>,
+): string {
+  let result = template;
+  for (const [varName, varVal] of Object.entries(executionVariables)) {
+    const safeVar = escapeRegExp(varName);
+    const replacement = () => String(varVal);
+    result = result.replace(new RegExp(`\\{\\{${safeVar}\\}\\}`, 'gi'), replacement);
+    result = result.replace(new RegExp(`\\{${safeVar}\\}`, 'gi'), replacement);
+  }
+  return result;
+}
+
 @Injectable()
 export class InstagramAutomationRunnerService {
   private readonly logger = new Logger(InstagramAutomationRunnerService.name);
@@ -456,10 +474,7 @@ export class InstagramAutomationRunnerService {
           replyText = replyText.replace(/\{\{promo\}\}/gi, promoVal);
         }
 
-        for (const [varName, varVal] of Object.entries(executionVariables)) {
-          replyText = replyText.replace(new RegExp(`\\{\\{${varName}\\}\\}`, 'gi'), String(varVal));
-          replyText = replyText.replace(new RegExp(`\\{${varName}\\}`, 'gi'), String(varVal));
-        }
+        replyText = interpolateExecutionVariables(replyText, executionVariables);
 
         const hasFurtherNodes = Array.isArray(nextActionNode.nextNodeIds) && nextActionNode.nextNodeIds.some((id: string) => id && id !== '__EMPTY__');
         const shouldWaitNext = hasFurtherNodes && nextConfig.waitForReplyAfterSend !== false;
@@ -823,10 +838,7 @@ export class InstagramAutomationRunnerService {
             replyText = replyText.replace(/\{\{promo\}\}/gi, promoVal);
           }
 
-          for (const [varName, varVal] of Object.entries(executionVariables)) {
-            replyText = replyText.replace(new RegExp(`\\{\\{${varName}\\}\\}`, 'gi'), String(varVal));
-            replyText = replyText.replace(new RegExp(`\\{${varName}\\}`, 'gi'), String(varVal));
-          }
+          replyText = interpolateExecutionVariables(replyText, executionVariables);
 
           const hasFurtherNodes = Array.isArray(actionNode.nextNodeIds) && actionNode.nextNodeIds.some((id: string) => id && id !== '__EMPTY__');
           const shouldWait = hasFurtherNodes && config.waitForReplyAfterSend !== false;
