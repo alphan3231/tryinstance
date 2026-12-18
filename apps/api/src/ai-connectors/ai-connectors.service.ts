@@ -3,8 +3,10 @@ import {
   NotFoundException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
 import {
   AiProviderKey,
   AiConnectorDto,
@@ -30,7 +32,10 @@ import {
 export class AiConnectorsService {
   private readonly logger = new Logger(AiConnectorsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redisService?: RedisService,
+  ) {}
 
   async listConnectors(companyId: string): Promise<AiConnectorDto[]> {
     const connectors = await this.prisma.companyAiConnector.findMany({
@@ -545,65 +550,87 @@ export class AiConnectorsService {
           });
 
           if (conv) {
-            await this.prisma.conversation.update({
-              where: { id: conversationId },
-              data: { lastMessageAt: new Date() },
-            });
-
-            const bridgeMsg = strategy?.bridgeMessage || 'Thanks for your patience! One of our senior specialists is jumping in shortly.';
-            await this.prisma.backgroundJob.create({
-              data: {
-                jobType: 'SEND_DM',
-                instagramAccountId: conv.instagramAccountId,
-                payload: {
-                  instagramAccountId: conv.instagramAccountId,
-                  recipientId: conv.participantId,
-                  message: bridgeMsg,
-                  messageType: 'TEXT',
-                  delaySeconds: 1,
-                },
-                status: 'PENDING',
-                priority: 1,
-                runAfter: new Date(),
-              },
-            });
-
-            if (strategy?.targetStage || strategy?.targetTag) {
-              const profile = await this.prisma.instagramUserProfile.findUnique({
+            const cooldownSeconds = 15 * 60;
+            let canDispatchBridge = true;
+            if (this.redisService) {
+              canDispatchBridge = await this.redisService.acquireCooldown(
+                `ai:outage_bridge:${conversationId}`,
+                cooldownSeconds,
+              );
+            } else {
+              const recentAlert = await this.prisma.message.findFirst({
                 where: {
-                  instagramAccountId_instagramUserId: {
+                  conversationId,
+                  messageType: 'INTERNAL_NOTE',
+                  content: { contains: 'AI Outage Alert' },
+                  sentAt: { gte: new Date(Date.now() - cooldownSeconds * 1000) },
+                },
+                select: { id: true },
+              });
+              canDispatchBridge = !recentAlert;
+            }
+
+            if (canDispatchBridge) {
+              await this.prisma.conversation.update({
+                where: { id: conversationId },
+                data: { lastMessageAt: new Date() },
+              });
+
+              const bridgeMsg = strategy?.bridgeMessage || 'Thanks for your patience! One of our senior specialists is jumping in shortly.';
+              await this.prisma.backgroundJob.create({
+                data: {
+                  jobType: 'SEND_DM',
+                  instagramAccountId: conv.instagramAccountId,
+                  payload: {
                     instagramAccountId: conv.instagramAccountId,
-                    instagramUserId: conv.participantId,
+                    recipientId: conv.participantId,
+                    message: bridgeMsg,
+                    messageType: 'TEXT',
+                    delaySeconds: 1,
+                  },
+                  status: 'PENDING',
+                  priority: 1,
+                  runAfter: new Date(),
+                },
+              });
+
+              if (strategy?.targetStage || strategy?.targetTag) {
+                const profile = await this.prisma.instagramUserProfile.findUnique({
+                  where: {
+                    instagramAccountId_instagramUserId: {
+                      instagramAccountId: conv.instagramAccountId,
+                      instagramUserId: conv.participantId,
+                    },
+                  },
+                });
+                if (profile) {
+                  const existingTags = Array.isArray(profile.tags) ? (profile.tags as string[]) : [];
+                  const updatedTags = strategy.targetTag ? Array.from(new Set([...existingTags, strategy.targetTag])) : existingTags;
+                  await this.prisma.instagramUserProfile.update({
+                    where: { id: profile.id },
+                    data: {
+                      ...(strategy.targetStage ? { status: strategy.targetStage } : {}),
+                      tags: updatedTags,
+                    },
+                  });
+                }
+              }
+
+              await this.prisma.message.create({
+                data: {
+                  conversationId,
+                  direction: 'OUTBOUND',
+                  content: '[AI Outage Alert]: All AI providers timed out or encountered rate limits. Dispatched customer bridge message and transferred custody to human.',
+                  messageType: 'INTERNAL_NOTE',
+                  sentAt: new Date(),
+                  engagementData: {
+                    authorName: 'AI Outage Guardrail',
+                    authorType: 'AI_AGENT',
+                    isWhisper: true,
                   },
                 },
               });
-              if (profile) {
-                const existingTags = Array.isArray(profile.tags) ? (profile.tags as string[]) : [];
-                const updatedTags = strategy.targetTag ? Array.from(new Set([...existingTags, strategy.targetTag])) : existingTags;
-                await this.prisma.instagramUserProfile.update({
-                  where: { id: profile.id },
-                  data: {
-                    ...(strategy.targetStage ? { status: strategy.targetStage } : {}),
-                    tags: updatedTags,
-                  },
-                });
-              }
             }
-
-            await this.prisma.message.create({
-              data: {
-                conversationId,
-                direction: 'OUTBOUND',
-                content: '[AI Outage Alert]: All AI providers timed out or encountered rate limits. Dispatched customer bridge message and transferred custody to human.',
-                messageType: 'INTERNAL_NOTE',
-                sentAt: new Date(),
-                engagementData: {
-                  authorName: 'AI Outage Guardrail',
-                  authorType: 'AI_AGENT',
-                  isWhisper: true,
-                },
-              },
-            });
           }
         } catch (handoffErr: any) {
           this.logger.error('Failed to execute automatic emergency human handoff:', handoffErr);
