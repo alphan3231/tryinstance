@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { InstagramAutomationRunnerService } from './services/instagram-automation-runner.service';
+import { InstagramAutomationRunnerService, interpolateExecutionVariables } from './services/instagram-automation-runner.service';
 
 describe('InstagramAutomationRunnerService - Email Capture & Retry Validation', () => {
   let runner: InstagramAutomationRunnerService;
@@ -236,5 +236,23 @@ describe('InstagramAutomationRunnerService - Email Capture & Retry Validation', 
     expect(executionUpdateData.currentNodeId).toBe('node_dm_2');
     expect(createdJobData.payload.message).toBe('Thank you! Link sent.');
     expect(executionUpdateData.variables._emailRetryCount).toBeUndefined();
+  });
+});
+
+describe('interpolateExecutionVariables', () => {
+  it('escapes regex metacharacters in variable names without throwing', () => {
+    const vars = {
+      'price($)': '$19.99',
+      'item[0]': 'Widget',
+      promo_code: 'SAVE20',
+    };
+
+    expect(
+      interpolateExecutionVariables('Cost {{price($)}} for {item[0]} with {{PROMO_CODE}}', vars),
+    ).toBe('Cost $19.99 for Widget with SAVE20');
+
+    expect(
+      interpolateExecutionVariables('Single braces: {price($)} and {promo_code}', vars),
+    ).toBe('Single braces: $19.99 and SAVE20');
   });
 });
