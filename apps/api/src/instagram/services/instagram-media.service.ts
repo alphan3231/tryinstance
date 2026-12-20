@@ -161,7 +161,10 @@ export class InstagramMediaService {
         let scheduledAutomations: Array<{ id: string; name: string; triggerType: string; isActive: boolean }> = [];
         if (scheduledAutoIds.length > 0) {
           scheduledAutomations = await this.prisma.automation.findMany({
-            where: { id: { in: scheduledAutoIds } },
+            where: {
+              id: { in: scheduledAutoIds },
+              folder: { instagramAccountId: instagramAccount.id },
+            },
             select: { id: true, name: true, triggerType: true, isActive: true },
           });
         }

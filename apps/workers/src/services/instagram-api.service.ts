@@ -1064,8 +1064,11 @@ export class InstagramApiService {
       }
 
       for (const autoId of targetAutoIds) {
-        await prisma.automation.update({
-          where: { id: autoId },
+        await prisma.automation.updateMany({
+          where: {
+            id: autoId,
+            folder: { instagramAccountId: post.instagramAccountId },
+          },
           data: {
             mediaId: publishedMediaId,
             isActive: true,
