@@ -163,7 +163,7 @@ export class InstagramMediaService {
           scheduledAutomations = await this.prisma.automation.findMany({
             where: {
               id: { in: scheduledAutoIds },
-              instagramAccountId: instagramAccount.id,
+              folder: { instagramAccountId: instagramAccount.id },
             },
             select: { id: true, name: true, triggerType: true, isActive: true },
           });

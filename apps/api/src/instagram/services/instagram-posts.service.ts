@@ -224,7 +224,7 @@ export class InstagramPostsService {
       const ownedAutomation = await this.prisma.automation.findFirst({
         where: {
           id: data.automationRuleId,
-          instagramAccountId: data.accountId,
+          folder: { instagramAccountId: data.accountId },
         },
         select: { id: true },
       });

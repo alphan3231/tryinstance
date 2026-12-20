@@ -46,7 +46,10 @@ describe('Scheduled post automationRuleId account ownership (#96)', () => {
     ).rejects.toThrow(NotFoundException);
 
     expect(mockPrisma.automation.findFirst).toHaveBeenCalledWith({
-      where: { id: 'auto_from_company_b', instagramAccountId: 'acc_a' },
+      where: {
+        id: 'auto_from_company_b',
+        folder: { instagramAccountId: 'acc_a' },
+      },
       select: { id: true },
     });
     expect(mockPrisma.instagramScheduledPost.create).not.toHaveBeenCalled();
@@ -90,7 +93,7 @@ describe('Scheduled post automationRuleId account ownership (#96)', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           id: { in: ['auto_foreign'] },
-          instagramAccountId: 'acc_a',
+          folder: { instagramAccountId: 'acc_a' },
         }),
       }),
     );
