@@ -237,6 +237,169 @@ describe('InstagramAutomationRunnerService - Email Capture & Retry Validation', 
     expect(createdJobData.payload.message).toBe('Thank you! Link sent.');
     expect(executionUpdateData.variables._emailRetryCount).toBeUndefined();
   });
+
+  it('ignores cross-company targetAudienceListId when capturing contact info', async () => {
+    const waitingExecution = {
+      id: 'exec_cross_tenant',
+      automationId: 'auto_1',
+      currentNodeId: 'node_dm_1',
+      status: 'WAITING',
+      startedAt: new Date(),
+      variables: {},
+      automation: {
+        ...mockAutomationWithCaptureEmail,
+        nodes: [
+          {
+            ...mockAutomationWithCaptureEmail.nodes[0],
+            config: {
+              ...mockAutomationWithCaptureEmail.nodes[0].config,
+              targetAudienceListId: 'list_company_b',
+            },
+          },
+          mockAutomationWithCaptureEmail.nodes[1],
+        ],
+      },
+    };
+
+    const contactCaptureUpsert = vi.fn().mockResolvedValue({ id: 'cap_1' });
+    const audienceListFindFirst = vi.fn().mockResolvedValue(null);
+    const audienceListMemberUpsert = vi.fn().mockResolvedValue({});
+    const dispatchDualWrite = vi.fn().mockResolvedValue(undefined);
+
+    mockPrisma = {
+      automationExecution: {
+        findFirst: vi.fn().mockResolvedValue(waitingExecution),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      instagramUserProfile: {
+        findUnique: vi.fn().mockResolvedValue({ username: 'alice' }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      contactCapture: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: contactCaptureUpsert,
+      },
+      audienceList: {
+        findFirst: audienceListFindFirst,
+      },
+      audienceListMember: {
+        upsert: audienceListMemberUpsert,
+      },
+      backgroundJob: {
+        create: vi.fn().mockResolvedValue({ id: 'job_1' }),
+      },
+    };
+
+    runner = new InstagramAutomationRunnerService(
+      mockPrisma,
+      undefined,
+      undefined,
+      { dispatchDualWrite } as any,
+    );
+
+    await runner.resumeWaitingExecution(
+      { id: 'acc_123', companyId: 'company_a', instagramId: 'meta_inst_123' },
+      senderId,
+      'conv_1',
+      'alice@example.com',
+    );
+
+    expect(audienceListFindFirst).toHaveBeenCalledWith({
+      where: { id: 'list_company_b', companyId: 'company_a' },
+      select: { id: true },
+    });
+    expect(contactCaptureUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ targetAudienceListId: null }),
+      }),
+    );
+    expect(audienceListMemberUpsert).not.toHaveBeenCalled();
+    expect(dispatchDualWrite).toHaveBeenCalledWith(
+      expect.objectContaining({ targetAudienceListId: null }),
+    );
+  });
+
+  it('links targetAudienceListId when the audience list belongs to the same company', async () => {
+    const waitingExecution = {
+      id: 'exec_same_tenant',
+      automationId: 'auto_1',
+      currentNodeId: 'node_dm_1',
+      status: 'WAITING',
+      startedAt: new Date(),
+      variables: {},
+      automation: {
+        ...mockAutomationWithCaptureEmail,
+        nodes: [
+          {
+            ...mockAutomationWithCaptureEmail.nodes[0],
+            config: {
+              ...mockAutomationWithCaptureEmail.nodes[0].config,
+              targetAudienceListId: 'list_company_a',
+            },
+          },
+          mockAutomationWithCaptureEmail.nodes[1],
+        ],
+      },
+    };
+
+    const contactCaptureUpsert = vi.fn().mockResolvedValue({ id: 'cap_2' });
+    const audienceListFindFirst = vi.fn().mockResolvedValue({ id: 'list_company_a' });
+    const audienceListMemberUpsert = vi.fn().mockResolvedValue({});
+    const dispatchDualWrite = vi.fn().mockResolvedValue(undefined);
+
+    mockPrisma = {
+      automationExecution: {
+        findFirst: vi.fn().mockResolvedValue(waitingExecution),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      instagramUserProfile: {
+        findUnique: vi.fn().mockResolvedValue({ username: 'bob' }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      contactCapture: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: contactCaptureUpsert,
+      },
+      audienceList: {
+        findFirst: audienceListFindFirst,
+      },
+      audienceListMember: {
+        upsert: audienceListMemberUpsert,
+      },
+      backgroundJob: {
+        create: vi.fn().mockResolvedValue({ id: 'job_2' }),
+      },
+    };
+
+    runner = new InstagramAutomationRunnerService(
+      mockPrisma,
+      undefined,
+      undefined,
+      { dispatchDualWrite } as any,
+    );
+
+    await runner.resumeWaitingExecution(
+      { id: 'acc_123', companyId: 'company_a', instagramId: 'meta_inst_123' },
+      senderId,
+      'conv_1',
+      'bob@example.com',
+    );
+
+    expect(contactCaptureUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ targetAudienceListId: 'list_company_a' }),
+      }),
+    );
+    expect(audienceListMemberUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: { audienceListId: 'list_company_a', contactCaptureId: 'cap_2' },
+      }),
+    );
+    expect(dispatchDualWrite).toHaveBeenCalledWith(
+      expect.objectContaining({ targetAudienceListId: 'list_company_a' }),
+    );
+  });
+
 });
 
 describe('interpolateExecutionVariables', () => {
