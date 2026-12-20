@@ -220,6 +220,19 @@ export class InstagramPostsService {
       throw new NotFoundException('Instagram account not found');
     }
 
+    if (data.automationRuleId) {
+      const ownedAutomation = await this.prisma.automation.findFirst({
+        where: {
+          id: data.automationRuleId,
+          instagramAccountId: data.accountId,
+        },
+        select: { id: true },
+      });
+      if (!ownedAutomation) {
+        throw new NotFoundException('Automation rule not found for this Instagram account');
+      }
+    }
+
     const targetScheduledTime = data.scheduledAt ? new Date(data.scheduledAt) : new Date();
     const isImmediate = !isDraft && targetScheduledTime <= new Date();
 
