@@ -252,6 +252,24 @@ export class InstagramAutomationRunnerService {
               ? Array.from(new Set([...existingPhones, profileUpdates.phone]))
               : existingPhones;
 
+            let verifiedAudienceListId: string | null = null;
+            if (currentConfig?.targetAudienceListId && instagramAccount.companyId) {
+              const validList = await (this.prisma as any).audienceList?.findFirst({
+                where: {
+                  id: currentConfig.targetAudienceListId,
+                  companyId: instagramAccount.companyId,
+                },
+                select: { id: true },
+              });
+              if (validList) {
+                verifiedAudienceListId = validList.id;
+              } else {
+                this.logger.warn(
+                  `Ignoring targetAudienceListId ${currentConfig.targetAudienceListId}: does not belong to company ${instagramAccount.companyId}`,
+                );
+              }
+            }
+
             const captureRecord = await this.prisma.contactCapture.upsert({
               where: {
                 instagramAccountId_instagramUserId: {
@@ -265,28 +283,28 @@ export class InstagramAutomationRunnerService {
                 username: userProfile?.username || null,
                 emails: updatedEmails,
                 phoneNumbers: updatedPhones,
-                targetAudienceListId: currentConfig?.targetAudienceListId || null,
+                targetAudienceListId: verifiedAudienceListId,
               },
               update: {
                 username: userProfile?.username || undefined,
                 emails: updatedEmails,
                 phoneNumbers: updatedPhones,
-                ...(currentConfig?.targetAudienceListId && {
-                  targetAudienceListId: currentConfig.targetAudienceListId,
+                ...(verifiedAudienceListId && {
+                  targetAudienceListId: verifiedAudienceListId,
                 }),
               },
             });
 
-            if (currentConfig?.targetAudienceListId && captureRecord?.id) {
+            if (verifiedAudienceListId && captureRecord?.id) {
               await (this.prisma as any).audienceListMember.upsert({
                 where: {
                   audienceListId_contactCaptureId: {
-                    audienceListId: currentConfig.targetAudienceListId,
+                    audienceListId: verifiedAudienceListId,
                     contactCaptureId: captureRecord.id,
                   },
                 },
                 create: {
-                  audienceListId: currentConfig.targetAudienceListId,
+                  audienceListId: verifiedAudienceListId,
                   contactCaptureId: captureRecord.id,
                 },
                 update: {},
@@ -316,7 +334,7 @@ export class InstagramAutomationRunnerService {
                   username: userProfile?.username || null,
                   email: profileUpdates.email,
                   phone: profileUpdates.phone || null,
-                  targetAudienceListId: currentConfig?.targetAudienceListId || null,
+                  targetAudienceListId: verifiedAudienceListId,
                   emailConnectorId: currentConfig?.emailConnectorId || null,
                   targetProviderListId: currentConfig?.targetProviderListId || null,
                   source: 'automation_dm',
