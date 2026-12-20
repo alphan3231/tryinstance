@@ -32,6 +32,14 @@ import {
   BulkConversationsDto,
 } from './dto/sales-chat.dto';
 
+/**
+ * Maximum lifetime of an SSE stream. After this, the stream is closed gently
+ * and the browser's EventSource silently reconnects, re-running
+ * authentication, so a session revoked outside `removeTeamMember` (password
+ * reset, session cleanup) cannot keep a stream alive indefinitely.
+ */
+export const SSE_STREAM_MAX_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
 @Controller('sales-chat')
 export class SalesChatController {
   constructor(private readonly salesChatService: SalesChatService) { }
@@ -85,8 +93,15 @@ export class SalesChatController {
         },
       );
 
+      // 4. Maximum lifetime: close gently after 24 hours so the browser's
+      // EventSource reconnects and re-runs authentication (silent re-auth).
+      const maxLifetimeTimer = setTimeout(() => {
+        subscriber.complete();
+      }, SSE_STREAM_MAX_LIFETIME_MS);
+
       return () => {
         clearInterval(heartbeatTimer);
+        clearTimeout(maxLifetimeTimer);
         unsubscribe();
       };
     });
