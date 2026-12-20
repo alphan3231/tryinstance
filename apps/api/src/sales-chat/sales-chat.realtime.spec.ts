@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { RedisService } from '../redis/redis.service';
-import { SalesChatController } from './sales-chat.controller';
+import { SalesChatController, SSE_STREAM_MAX_LIFETIME_MS } from './sales-chat.controller';
 import { SalesChatService } from './sales-chat.service';
 import { firstValueFrom, take, toArray } from 'rxjs';
 
@@ -125,5 +125,54 @@ describe('SalesChat Real-Time Sync & SSE Stream', () => {
     expect(events).toHaveLength(2);
     expect((events[0].data as any).type).toBe('CONNECTED');
     expect((events[1].data as any).conversationId).toBe('conv_mine');
+  });
+
+  describe('SSE stream maximum lifetime', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('completes the stream after 24 hours so the client silently re-authenticates', () => {
+      vi.useFakeTimers();
+      const unsubscribe = vi.fn();
+      const controller = new SalesChatController({
+        subscribeToChatEvents: vi.fn(() => unsubscribe),
+        shouldDeliverChatEventToUser: vi.fn().mockResolvedValue(true),
+      } as any);
+
+      let completed = false;
+      const subscription = controller
+        .streamEvents({ companyId: 'company_lifetime_test' })
+        .subscribe({ complete: () => { completed = true; } });
+
+      vi.advanceTimersByTime(SSE_STREAM_MAX_LIFETIME_MS - 1);
+      expect(completed).toBe(false);
+
+      vi.advanceTimersByTime(1);
+      expect(completed).toBe(true);
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      subscription.unsubscribe();
+    });
+
+    it('clears the max lifetime timer when the client disconnects early', () => {
+      vi.useFakeTimers();
+      const unsubscribe = vi.fn();
+      const controller = new SalesChatController({
+        subscribeToChatEvents: vi.fn(() => unsubscribe),
+        shouldDeliverChatEventToUser: vi.fn().mockResolvedValue(true),
+      } as any);
+
+      let completed = false;
+      const subscription = controller
+        .streamEvents({ companyId: 'company_lifetime_test' })
+        .subscribe({ complete: () => { completed = true; } });
+
+      subscription.unsubscribe();
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+
+      vi.advanceTimersByTime(SSE_STREAM_MAX_LIFETIME_MS);
+      expect(completed).toBe(false);
+    });
   });
 });
